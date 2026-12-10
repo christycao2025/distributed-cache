@@ -4,6 +4,7 @@
     INTEGRATION=1 uv run pytest tests/integration
 """
 
+import asyncio
 import os
 import uuid
 
@@ -46,3 +47,34 @@ async def test_cache_aside_against_real_stack():
             assert await redis.get(key) is None
     finally:
         await redis.aclose()
+
+
+APP1_URL = os.getenv("APP1_URL", "http://localhost:8001")
+APP2_URL = os.getenv("APP2_URL", "http://localhost:8002")
+
+
+async def test_write_on_one_instance_invalidates_l1_on_the_other():
+    """Without Pub/Sub invalidation, app2 would keep serving "v1" from L1 for up to ~30s."""
+    item_id = uuid.uuid4().hex[:12]
+    async with (
+        httpx.AsyncClient(base_url=APP1_URL, timeout=5) as app1,
+        httpx.AsyncClient(base_url=APP2_URL, timeout=5) as app2,
+    ):
+        for c in (app1, app2):
+            assert (await c.get("/health")).json()["invalidation_subscriber"] == "connected"
+
+        await app1.put(f"/items/{item_id}", json={"name": "v1", "value": "x"})
+        assert (await app2.get(f"/items/{item_id}")).json()["name"] == "v1"  # app2 caches v1 in L1
+        assert (await app2.get(f"/items/{item_id}")).json()["name"] == "v1"  # served from app2's L1
+
+        await app1.put(f"/items/{item_id}", json={"name": "v2", "value": "y"})
+
+        # Pub/Sub delivery is asynchronous; allow a brief window, far below the 30s L1 TTL.
+        async with asyncio.timeout(1.0):
+            while (await app2.get(f"/items/{item_id}")).json()["name"] != "v2":
+                await asyncio.sleep(0.02)
+
+        await app1.delete(f"/items/{item_id}")
+        async with asyncio.timeout(1.0):
+            while (await app2.get(f"/items/{item_id}")).status_code != 404:
+                await asyncio.sleep(0.02)

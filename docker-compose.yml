@@ -32,12 +32,36 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  app:
+  app1: &app
     build: .
-    environment:
+    environment: &app-env
+      APP_INSTANCE_ID: app1
       APP_DATABASE_URL: postgresql://cache:cache@postgres:5432/cache
       APP_REDIS_URL: redis://redis:6379/0
-    ports: ["8000:8000"]
+      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+    ports: ["8001:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  app2:
+    <<: *app
+    environment:
+      <<: *app-env
+      APP_INSTANCE_ID: app2
+    ports: ["8002:8000"]
+
+  # Load balancer in front of the instances: clients use :8000.
+  lb:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports: ["8000:80"]
+    depends_on:
+      app1: { condition: service_healthy }
+      app2: { condition: service_healthy }

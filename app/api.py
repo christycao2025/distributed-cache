@@ -39,7 +39,7 @@ async def delete_item(item_id: ItemId, service: Service) -> Response:
 
 
 @router.get("/health")
-async def health(service: Service) -> JSONResponse:
+async def health(request: Request, service: Service) -> JSONResponse:
     deps = await service.health()
     if deps["database"] != "healthy":
         overall, code = "unhealthy", status.HTTP_503_SERVICE_UNAVAILABLE
@@ -48,4 +48,12 @@ async def health(service: Service) -> JSONResponse:
         overall, code = "degraded", status.HTTP_200_OK
     else:
         overall, code = "healthy", status.HTTP_200_OK
-    return JSONResponse({"status": overall, "dependencies": deps}, status_code=code)
+    subscriber = getattr(request.app.state, "subscriber", None)
+    body = {
+        "status": overall,
+        "instance": service.instance_id,
+        "dependencies": deps,
+        "invalidation_subscriber": "connected" if subscriber and subscriber.connected else "disconnected",
+        "l1": service.l1_stats(),
+    }
+    return JSONResponse(body, status_code=code)
