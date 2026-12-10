@@ -69,6 +69,12 @@ class RedisCache:
         except RedisError as exc:
             raise CacheUnavailable(str(exc)) from exc
 
+    async def publish(self, channel: str, message: str) -> None:
+        try:
+            await self._client.publish(channel, message)
+        except RedisError as exc:
+            raise CacheUnavailable(str(exc)) from exc
+
     async def ping(self) -> None:
         try:
             await self._client.ping()

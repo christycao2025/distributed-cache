@@ -25,7 +25,8 @@ async def test_rejects_invalid_payload_and_id(client):
 async def test_health(client):
     r = await client.get("/health")
     assert r.status_code == 200
-    assert r.json() == {
-        "status": "healthy",
-        "dependencies": {"redis": "healthy", "database": "healthy"},
-    }
+    body = r.json()
+    assert body["status"] == "healthy"
+    assert body["instance"] == "test-1"
+    assert body["dependencies"] == {"redis": "healthy", "database": "healthy"}
+    assert set(body["l1"]) == {"size", "hits", "misses", "evictions"}

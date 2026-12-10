@@ -4,6 +4,7 @@ import pytest
 
 from app.cache import RedisCache
 from app.config import Settings
+from app.l1 import LocalCache
 from app.main import create_app
 from app.models import Item, ItemIn
 from app.service import ItemService
@@ -34,12 +35,18 @@ class FakeRepo:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(environment="test", _env_file=None)
+    return Settings(environment="test", instance_id="test-1", _env_file=None)
 
 
 @pytest.fixture
-def redis_client():
-    return fakeredis.FakeAsyncRedis()
+def redis_server() -> fakeredis.FakeServer:
+    # One fake Redis server; every client created from it sees the same data and Pub/Sub.
+    return fakeredis.FakeServer()
+
+
+@pytest.fixture
+def redis_client(redis_server):
+    return fakeredis.FakeAsyncRedis(server=redis_server)
 
 
 @pytest.fixture
@@ -48,17 +55,25 @@ def repo() -> FakeRepo:
 
 
 @pytest.fixture
-def cache(redis_client, settings) -> RedisCache:
-    return RedisCache(
-        redis_client,
-        ttl_jitter_ratio=settings.ttl_jitter_ratio,
-        max_value_bytes=settings.max_value_bytes,
-    )
+def make_service(repo, redis_server, settings):
+    """Build an app instance (own L1, shared Redis + DB), like one more container."""
+
+    def _make(instance_id: str = "test-1", **overrides) -> ItemService:
+        s = settings.model_copy(update={"instance_id": instance_id, **overrides})
+        cache = RedisCache(
+            fakeredis.FakeAsyncRedis(server=redis_server),
+            ttl_jitter_ratio=s.ttl_jitter_ratio,
+            max_value_bytes=s.max_value_bytes,
+        )
+        l1 = LocalCache(max_entries=s.l1_max_entries, ttl_jitter_ratio=s.ttl_jitter_ratio)
+        return ItemService(repo, cache, l1, s)
+
+    return _make
 
 
 @pytest.fixture
-def service(repo, cache, settings) -> ItemService:
-    return ItemService(repo, cache, settings)
+def service(make_service) -> ItemService:
+    return make_service()
 
 
 @pytest.fixture

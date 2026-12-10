@@ -7,6 +7,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "cachetools>=8.0.5",
     "fastapi>=0.167.0",
     "pydantic-settings>=2.16.4",
     "redis>=5",
@@ -26,4 +27,5 @@ dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
+    "types-cachetools>=7.0.0.20260713",
 ]
